@@ -56,7 +56,6 @@ WORKDIR /build/libredwg
 
 RUN sh ./autogen.sh \
     && ./configure \
-       --enable-release \
        --disable-bindings \
        --disable-docs \
     && make -j1 \
