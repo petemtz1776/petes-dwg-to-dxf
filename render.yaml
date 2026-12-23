@@ -1,0 +1,15 @@
+
+services:
+  - type: web
+    name: petes-dwg-to-dxf
+    runtime: docker
+    plan: free
+
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+
+    healthCheckPath: /health
+
+    envVars:
+      - key: API_KEY
+        generateValue: true
