@@ -10,13 +10,19 @@ import urllib.request
 import urllib.error
 
 from pathlib import Path
+from typing import Optional
 
 from fastapi import (
     FastAPI,
     UploadFile,
     File,
-    Header,
-    HTTPException
+    HTTPException,
+    Depends
+)
+
+from fastapi.security import (
+    HTTPBearer,
+    HTTPAuthorizationCredentials
 )
 
 from fastapi.responses import FileResponse
@@ -34,6 +40,13 @@ app = FastAPI(
     description="Conversor DWG a DXF mediante GNU LibreDWG",
     version="1.0.2"
 )
+
+
+# =====================================================
+# SEGURIDAD SWAGGER
+# =====================================================
+
+security = HTTPBearer(auto_error=False)
 
 
 # =====================================================
@@ -239,17 +252,17 @@ def login(datos: LoginRequest):
 
 @app.get("/session")
 async def session(
-    authorization: str = Header(default="")
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)
 ):
 
-    if not authorization.startswith("Bearer "):
+    if not credentials:
 
         raise HTTPException(
             status_code=401,
             detail="Token de sesión no proporcionado."
         )
 
-    token = authorization[7:].strip()
+    token = credentials.credentials
 
     username = await asyncio.to_thread(
         validar_token,
@@ -268,17 +281,17 @@ async def session(
 
 @app.post("/logout")
 def logout(
-    authorization: str = Header(default="")
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)
 ):
 
-    if not authorization.startswith("Bearer "):
+    if not credentials:
 
         raise HTTPException(
             status_code=401,
             detail="Token de sesión no proporcionado."
         )
 
-    token = authorization[7:].strip()
+    token = credentials.credentials
 
     resultado = llamar_apps_script({
         "action": "logout",
@@ -299,7 +312,7 @@ async def convertir_dwg(
 
     file: UploadFile = File(...),
 
-    authorization: str = Header(default="")
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)
 
 ):
 
@@ -307,14 +320,14 @@ async def convertir_dwg(
     # VALIDAR SESION
     # ---------------------------------------------
 
-    if not authorization.startswith("Bearer "):
+    if not credentials:
 
         raise HTTPException(
             status_code=401,
             detail="Debes iniciar sesión para convertir archivos."
         )
 
-    token = authorization[7:].strip()
+    token = credentials.credentials
 
     await asyncio.to_thread(
         validar_token,
