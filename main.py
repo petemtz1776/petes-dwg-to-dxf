@@ -5,6 +5,9 @@ import shutil
 import tempfile
 import asyncio
 import subprocess
+import json
+import urllib.request
+import urllib.error
 
 from pathlib import Path
 
@@ -17,6 +20,7 @@ from fastapi import (
 )
 
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 
@@ -28,7 +32,7 @@ from starlette.background import BackgroundTask
 app = FastAPI(
     title="PETES DWG TO DXF",
     description="Conversor DWG a DXF mediante GNU LibreDWG",
-    version="1.0.1"
+    version="1.0.2"
 )
 
 
@@ -36,7 +40,7 @@ app = FastAPI(
 # CONFIGURACION
 # =====================================================
 
-API_KEY = os.getenv("API_KEY", "").strip()
+AUTH_URL = os.getenv("AUTH_URL", "").strip()
 
 MAX_FILE_SIZE = 30 * 1024 * 1024
 
@@ -48,27 +52,88 @@ CHUNK_SIZE = 1024 * 1024
 
 
 # =====================================================
-# VALIDAR API KEY
+# MODELO LOGIN
 # =====================================================
 
-def validar_api_key(x_api_key):
+class LoginRequest(BaseModel):
+    user: str
+    password: str
 
-    if not API_KEY:
 
+# =====================================================
+# COMUNICACION CON GOOGLE APPS SCRIPT
+# =====================================================
+
+def llamar_apps_script(datos):
+
+    if not AUTH_URL:
         raise HTTPException(
             status_code=503,
-            detail="API KEY no configurada en el servidor."
+            detail="URL de autenticación no configurada."
         )
 
-    if not hmac.compare_digest(
-        API_KEY,
-        x_api_key or ""
-    ):
+    try:
+
+        contenido = json.dumps(datos).encode("utf-8")
+
+        solicitud = urllib.request.Request(
+            AUTH_URL,
+            data=contenido,
+            headers={
+                "Content-Type": "application/json"
+            },
+            method="POST"
+        )
+
+        with urllib.request.urlopen(
+            solicitud,
+            timeout=30
+        ) as respuesta:
+
+            resultado = json.loads(
+                respuesta.read().decode("utf-8")
+            )
+
+        return resultado
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+
+        print("ERROR APPS SCRIPT:", str(error))
+
+        raise HTTPException(
+            status_code=502,
+            detail="No fue posible comunicarse con el servidor de autenticación."
+        )
+
+
+# =====================================================
+# VALIDAR TOKEN DE SESION
+# =====================================================
+
+def validar_token(token):
+
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Debes iniciar sesión."
+        )
+
+    resultado = llamar_apps_script({
+        "action": "check",
+        "token": token
+    })
+
+    if not resultado.get("loggedIn"):
 
         raise HTTPException(
             status_code=401,
-            detail="API KEY incorrecta."
+            detail="Sesión vencida o inválida. Inicia sesión nuevamente."
         )
+
+    return resultado.get("username")
 
 
 # =====================================================
@@ -99,7 +164,7 @@ def inicio():
     return {
         "aplicacion": "PETES DWG TO DXF",
         "estado": "ACTIVO",
-        "version": "1.0.1",
+        "version": "1.0.2",
         "motor": "GNU LibreDWG"
     }
 
@@ -116,8 +181,112 @@ def health():
     return {
         "estado": "OK" if motor else "ERROR",
         "motor_libredwg": bool(motor),
-        "api_configurada": bool(API_KEY),
+        "autenticacion_configurada": bool(AUTH_URL),
         "version_salida": DXF_VERSION
+    }
+
+
+# =====================================================
+# INICIAR SESION
+# =====================================================
+
+@app.post("/login")
+def login(datos: LoginRequest):
+
+    user = datos.user.strip()
+    password = datos.password
+
+    if not user or not password:
+
+        raise HTTPException(
+            status_code=400,
+            detail="INGRESA USUARIO Y PASSWORD"
+        )
+
+    resultado = llamar_apps_script({
+        "action": "login",
+        "user": user,
+        "pass": password
+    })
+
+    if not resultado.get("ok"):
+
+        raise HTTPException(
+            status_code=401,
+            detail=resultado.get(
+                "error",
+                "USUARIO O PASSWORD INCORRECTOS"
+            )
+        )
+
+    if not resultado.get("token"):
+
+        raise HTTPException(
+            status_code=502,
+            detail="Apps Script no devolvió un token de sesión."
+        )
+
+    return {
+        "ok": True,
+        "username": resultado.get("username"),
+        "token": resultado.get("token")
+    }
+
+
+# =====================================================
+# COMPROBAR SESION
+# =====================================================
+
+@app.get("/session")
+async def session(
+    authorization: str = Header(default="")
+):
+
+    if not authorization.startswith("Bearer "):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Token de sesión no proporcionado."
+        )
+
+    token = authorization[7:].strip()
+
+    username = await asyncio.to_thread(
+        validar_token,
+        token
+    )
+
+    return {
+        "loggedIn": True,
+        "username": username
+    }
+
+
+# =====================================================
+# CERRAR SESION
+# =====================================================
+
+@app.post("/logout")
+def logout(
+    authorization: str = Header(default="")
+):
+
+    if not authorization.startswith("Bearer "):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Token de sesión no proporcionado."
+        )
+
+    token = authorization[7:].strip()
+
+    resultado = llamar_apps_script({
+        "action": "logout",
+        "token": token
+    })
+
+    return {
+        "ok": bool(resultado.get("ok"))
     }
 
 
@@ -130,15 +299,27 @@ async def convertir_dwg(
 
     file: UploadFile = File(...),
 
-    x_api_key: str = Header(default="")
+    authorization: str = Header(default="")
 
 ):
 
     # ---------------------------------------------
-    # VALIDAR ACCESO
+    # VALIDAR SESION
     # ---------------------------------------------
 
-    validar_api_key(x_api_key)
+    if not authorization.startswith("Bearer "):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Debes iniciar sesión para convertir archivos."
+        )
+
+    token = authorization[7:].strip()
+
+    await asyncio.to_thread(
+        validar_token,
+        token
+    )
 
     # ---------------------------------------------
     # VALIDAR NOMBRE
@@ -339,7 +520,9 @@ async def convertir_dwg(
             detail="La conversión superó los 120 segundos."
         )
 
-    except Exception:
+    except Exception as error:
+
+        print("ERROR CONVERSION:", str(error))
 
         shutil.rmtree(
             carpeta,
