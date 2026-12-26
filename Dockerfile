@@ -76,6 +76,7 @@ RUN command -v dwg2dxf \
 WORKDIR /app
 
 COPY main.py .
+COPY static/ ./static/
 
 # ==========================================
 # 7. USUARIO DE EJECUCION
