@@ -1,4 +1,4 @@
-
+```html
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -43,6 +43,22 @@
       margin: 12px 0 30px;
     }
 
+    .login {
+      margin-bottom: 25px;
+    }
+
+    .login input {
+      display: block;
+      width: 100%;
+      padding: 13px;
+      margin-top: 12px;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      background: #0f172a;
+      color: white;
+      font-size: 15px;
+    }
+
     .upload {
       display: block;
       padding: 35px 20px;
@@ -82,6 +98,7 @@
     }
 
     button:hover { background: #0369a1; }
+
     button:disabled {
       opacity: .5;
       cursor: not-allowed;
@@ -101,6 +118,25 @@
       color: #64748b;
       line-height: 1.8;
     }
+
+    .logout {
+      background: #475569;
+      margin-top: 12px;
+    }
+
+    .logout:hover {
+      background: #334155;
+    }
+
+    #app {
+      display: none;
+    }
+
+    #usuarioActivo {
+      color: #7dd3fc;
+      text-align: center;
+      margin-bottom: 20px;
+    }
   </style>
 </head>
 
@@ -114,58 +150,386 @@
       Conversor DWG a DXF mediante GNU LibreDWG
     </p>
 
-    <label class="upload" for="archivo">
-      <strong>Seleccionar archivo DWG</strong>
-      <p>Haz clic aquí para cargar tu dibujo</p>
-      <small>Formato DWG · Máximo 30 MB</small>
-    </label>
+    <!-- LOGIN -->
+    <section id="loginBox" class="login">
 
-    <input
-      type="file"
-      id="archivo"
-      accept=".dwg"
-    >
+      <input
+        type="text"
+        id="usuario"
+        placeholder="Usuario"
+        autocomplete="username"
+      >
 
-    <div class="file-name" id="nombreArchivo">
-      Ningún archivo seleccionado
-    </div>
+      <input
+        type="password"
+        id="password"
+        placeholder="Contraseña"
+        autocomplete="current-password"
+      >
 
-    <button id="convertir" disabled>
-      CONVERTIR A DXF
-    </button>
+      <button id="btnLogin">
+        INICIAR SESIÓN
+      </button>
+
+    </section>
+
+    <!-- CONVERSOR -->
+    <section id="app">
+
+      <div id="usuarioActivo"></div>
+
+      <label class="upload" for="archivo">
+        <strong>Seleccionar archivo DWG</strong>
+        <p>Haz clic aquí para cargar tu dibujo</p>
+        <small>Formato DWG · Máximo 30 MB</small>
+      </label>
+
+      <input
+        type="file"
+        id="archivo"
+        accept=".dwg"
+      >
+
+      <div class="file-name" id="nombreArchivo">
+        Ningún archivo seleccionado
+      </div>
+
+      <button id="convertir" disabled>
+        CONVERTIR A DXF
+      </button>
+
+      <button id="btnLogout" class="logout">
+        CERRAR SESIÓN
+      </button>
+
+    </section>
 
     <div class="status" id="estado"></div>
 
     <div class="info">
       Formato de salida DXF R2018<br>
       Motor GNU LibreDWG<br>
-      PETES DWG TO DXF · Versión 1.0.1
+      PETES DWG TO DXF · Versión 1.0.2
     </div>
 
   </main>
 
   <script>
+
+    const API = "https://petes-dwg-to-dxf.onrender.com";
+
     const archivo = document.getElementById("archivo");
     const boton = document.getElementById("convertir");
     const nombre = document.getElementById("nombreArchivo");
     const estado = document.getElementById("estado");
 
+    const loginBox = document.getElementById("loginBox");
+    const app = document.getElementById("app");
+
+    let token = sessionStorage.getItem("petes_token") || "";
+
+    // =====================================
+    // MENSAJES
+    // =====================================
+
+    function mostrarEstado(mensaje) {
+      estado.textContent = mensaje;
+    }
+
+    // =====================================
+    // MOSTRAR APLICACION
+    // =====================================
+
+    function mostrarAplicacion(username) {
+
+      loginBox.style.display = "none";
+      app.style.display = "block";
+
+      document.getElementById("usuarioActivo").textContent =
+        "Sesión iniciada: " + username;
+
+      mostrarEstado("Sesión activa.");
+
+    }
+
+    // =====================================
+    // INICIAR SESION
+    // =====================================
+
+    async function iniciarSesion() {
+
+      const user = document.getElementById("usuario").value.trim();
+      const password = document.getElementById("password").value;
+
+      if (!user || !password) {
+        mostrarEstado("Ingresa usuario y contraseña.");
+        return;
+      }
+
+      const btn = document.getElementById("btnLogin");
+
+      btn.disabled = true;
+      mostrarEstado("Validando usuario...");
+
+      try {
+
+        const response = await fetch(API + "/login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            user: user,
+            password: password
+          })
+        });
+
+        const resultado = await response.json();
+
+        if (!response.ok || !resultado.ok) {
+          throw new Error(resultado.detail || resultado.error || "Usuario o contraseña incorrectos.");
+        }
+
+        token = resultado.token;
+
+        sessionStorage.setItem("petes_token", token);
+
+        document.getElementById("password").value = "";
+
+        mostrarAplicacion(resultado.username);
+
+      } catch (error) {
+
+        mostrarEstado(error.message);
+
+      } finally {
+
+        btn.disabled = false;
+
+      }
+
+    }
+
+    // =====================================
+    // VALIDAR SESION EXISTENTE
+    // =====================================
+
+    async function validarSesion() {
+
+      if (!token) {
+        return;
+      }
+
+      try {
+
+        const response = await fetch(API + "/session", {
+          headers: {
+            "Authorization": "Bearer " + token
+          }
+        });
+
+        if (!response.ok) {
+          throw new Error("Sesión vencida.");
+        }
+
+        const resultado = await response.json();
+
+        if (resultado.loggedIn) {
+          mostrarAplicacion(resultado.username);
+        } else {
+          cerrarSesionLocal();
+        }
+
+      } catch (error) {
+
+        cerrarSesionLocal();
+
+      }
+
+    }
+
+    // =====================================
+    // CERRAR SESION LOCAL
+    // =====================================
+
+    function cerrarSesionLocal() {
+
+      token = "";
+
+      sessionStorage.removeItem("petes_token");
+
+      loginBox.style.display = "block";
+      app.style.display = "none";
+
+      archivo.value = "";
+      nombre.textContent = "Ningún archivo seleccionado";
+
+      boton.disabled = true;
+
+      mostrarEstado("Inicia sesión para continuar.");
+
+    }
+
+    // =====================================
+    // CERRAR SESION EN SERVIDOR
+    // =====================================
+
+    async function salir() {
+
+      if (token) {
+
+        try {
+
+          await fetch(API + "/logout", {
+            method: "POST",
+            headers: {
+              "Authorization": "Bearer " + token
+            }
+          });
+
+        } catch (error) {
+          console.error(error);
+        }
+
+      }
+
+      cerrarSesionLocal();
+
+    }
+
+    // =====================================
+    // SELECCIONAR ARCHIVO
+    // =====================================
+
     archivo.addEventListener("change", () => {
+
       const file = archivo.files[0];
 
       if (!file) return;
 
       nombre.textContent = file.name;
 
-      boton.disabled = !file.name.toLowerCase().endsWith(".dwg")
-        || file.size > 30 * 1024 * 1024
-        || file.size === 0;
+      boton.disabled =
+        !file.name.toLowerCase().endsWith(".dwg") ||
+        file.size > 30 * 1024 * 1024 ||
+        file.size === 0;
 
-      estado.textContent = boton.disabled
-        ? "Archivo inválido o superior a 30 MB."
-        : "Archivo listo para convertir.";
+      mostrarEstado(
+        boton.disabled
+          ? "Archivo inválido o superior a 30 MB."
+          : "Archivo listo para convertir."
+      );
+
     });
+
+    // =====================================
+    // CONVERTIR DWG A DXF
+    // =====================================
+
+    async function convertirDWG() {
+
+      const file = archivo.files[0];
+
+      if (!file || !token) {
+        mostrarEstado("Selecciona un DWG e inicia sesión.");
+        return;
+      }
+
+      boton.disabled = true;
+
+      mostrarEstado("Convirtiendo archivo DWG...");
+
+      try {
+
+        const formData = new FormData();
+
+        formData.append("file", file);
+
+        const response = await fetch(API + "/convert", {
+          method: "POST",
+          headers: {
+            "Authorization": "Bearer " + token
+          },
+          body: formData
+        });
+
+        if (response.status === 401) {
+
+          cerrarSesionLocal();
+
+          throw new Error("Tu sesión venció. Inicia sesión nuevamente.");
+
+        }
+
+        if (!response.ok) {
+
+          let mensaje = "Error durante la conversión.";
+
+          try {
+            const error = await response.json();
+            mensaje = error.detail || mensaje;
+          } catch (e) {}
+
+          throw new Error(mensaje);
+
+        }
+
+        const blob = await response.blob();
+
+        const url = URL.createObjectURL(blob);
+
+        const enlace = document.createElement("a");
+
+        enlace.href = url;
+        enlace.download = file.name.replace(/\.dwg$/i, ".dxf");
+
+        document.body.appendChild(enlace);
+
+        enlace.click();
+
+        enlace.remove();
+
+        URL.revokeObjectURL(url);
+
+        mostrarEstado("¡Conversión exitosa! DXF descargado.");
+
+      } catch (error) {
+
+        mostrarEstado(error.message);
+
+      } finally {
+
+        boton.disabled = !archivo.files[0];
+
+      }
+
+    }
+
+    // =====================================
+    // EVENTOS
+    // =====================================
+
+    document.getElementById("btnLogin")
+      .addEventListener("click", iniciarSesion);
+
+    document.getElementById("password")
+      .addEventListener("keydown", event => {
+        if (event.key === "Enter") iniciarSesion();
+      });
+
+    boton.addEventListener("click", convertirDWG);
+
+    document.getElementById("btnLogout")
+      .addEventListener("click", salir);
+
+    // =====================================
+    // INICIALIZAR
+    // =====================================
+
+    validarSesion();
+
   </script>
 
 </body>
 </html>
+```
