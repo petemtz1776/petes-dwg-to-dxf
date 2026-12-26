@@ -25,7 +25,7 @@ from fastapi.security import (
     HTTPAuthorizationCredentials
 )
 
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
@@ -171,15 +171,20 @@ def obtener_motor():
 # PAGINA PRINCIPAL
 # =====================================================
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def inicio():
 
-    return {
-        "aplicacion": "PETES DWG TO DXF",
-        "estado": "ACTIVO",
-        "version": "1.0.2",
-        "motor": "GNU LibreDWG"
-    }
+    archivo_html = Path(__file__).parent / "static" / "index.html"
+
+    if not archivo_html.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="No se encontró static/index.html"
+        )
+
+    return HTMLResponse(
+        content=archivo_html.read_text(encoding="utf-8")
+    )
 
 
 # =====================================================
