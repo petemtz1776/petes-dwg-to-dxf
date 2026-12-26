@@ -26,6 +26,7 @@ from fastapi.security import (
 )
 
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
@@ -39,6 +40,19 @@ app = FastAPI(
     title="PETES DWG TO DXF",
     description="Conversor DWG a DXF mediante GNU LibreDWG",
     version="1.0.2"
+)
+
+
+# =====================================================
+# CORS — PERMITIR CONEXION DESDE PETES DFX TO KML/KMZ
+# =====================================================
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"]
 )
 
 
